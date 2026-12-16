@@ -95,6 +95,75 @@ def test_inconsistent_count_is_flagged(tmp_path):
   assert out.loc[0, "inconsistent"] and np.isnan(out.loc[0, "accepted"])
 
 
+@pytest.mark.parametrize("submitted, accepted, rate, flagged", [
+    ("100", "25", "0.2500", False),    # 25/100 agrees with the rate
+    ("100", "30", "0.2500", True),     # 30/100 cannot be published as 0.2500
+    ("400", "101", "0.25", False),     # two decimals: 98..102 all agree with 0.25
+    ("400", "104", "0.25", True),      # 0.26 at two decimals
+    ("224", "35", "0.1562", False),    # 0.15625 published rounded down
+    ("200", "50", "25", False),        # percent: 25 -> 0.25 (two more decimals)
+])
+def test_rate_and_count_that_disagree_are_flagged(tmp_path, submitted, accepted, rate, flagged):
+  pipe = make_pipeline(tmp_path)
+  out = pipe.normalize(pd.DataFrame(dict(date=["2018"], submitted=[submitted],
+                                         accepted=[accepted], rate=[rate])))
+  assert bool(out.loc[0, "inconsistent"]) is flagged
+  # both values are kept: the data do not say which of them is wrong
+  assert out.loc[0, "accepted"] == float(accepted)
+
+
+# ------------------------------------------------------------------ declared dependency
+def _one(pipe, submitted, accepted, rate):
+  return pipe.normalize(pd.DataFrame(dict(date=["2018"], submitted=[submitted],
+                                          accepted=[accepted], rate=[rate]))).iloc[0]
+
+
+def test_default_dependency_is_the_share_of_a_total(tmp_path):
+  assert gl.Dependency().is_share and str(gl.Dependency()) == "y = x2 / x1"
+  pipe = make_pipeline(tmp_path, 'dependency: "y = x2 / x1"\n')
+  assert pipe.dep.is_share and pipe.norm["ratio_scale"] == "auto"
+
+
+def test_difference_dependency(tmp_path):
+  # e.g. rejected papers = submitted - accepted
+  pipe = make_pipeline(tmp_path, 'dependency: "y = x1 - x2"\n')
+  assert not pipe.dep.is_share and pipe.norm["ratio_scale"] == "unbounded"
+  r = _one(pipe, "100", None, "30")
+  assert r["accepted"] == 70 and r["x2_recovered"]
+  r = _one(pipe, "100", "60", None)
+  assert r["rate"] == 40 and r["y_recovered"]
+  assert _one(pipe, "100", "60", "30")["inconsistent"]
+  assert not _one(pipe, "100", "70", "30")["inconsistent"]
+
+
+def test_real_valued_nonlinear_dependency(tmp_path):
+  # e.g. return on a budget: (gross - budget) / budget, with amounts that are not counts
+  pipe = make_pipeline(tmp_path, 'dependency: "y = (x2 - x1) / x1"\n')
+  raw = pd.DataFrame(dict(date=["2010", "2011", "2012"], submitted=[2.5e6, 4.0e6, 1.0e6],
+                          accepted=[3100000.5, None, 400000.25], rate=[None, -0.25, None]))
+  out = pipe.normalize(raw)
+  assert out.loc[0, "rate"] == pytest.approx(0.2400002) and out.loc[0, "y_recovered"]
+  assert out.loc[1, "accepted"] == pytest.approx(3.0e6) and out.loc[1, "x2_recovered"]
+  assert out.loc[2, "rate"] == pytest.approx(-0.59999975)   # negative values are allowed
+
+
+def test_percentage_written_into_the_formula(tmp_path):
+  pipe = make_pipeline(tmp_path, 'dependency: "y = 100 * x2 / x1"\n')
+  r = _one(pipe, "200", None, "25.00")
+  assert r["accepted"] == 50 and r["x2_recovered"]
+
+
+@pytest.mark.parametrize("formula", [
+    "y = x2 / x1 + __import__('os').getcwd()",   # anything but arithmetic is refused
+    "y = x2 + 1",                                # x1 missing
+    "y**2 = x2 / x1",                            # two values of y fit
+    "y = x2 / x1 = 1",
+])
+def test_invalid_dependency_is_refused(formula):
+  with pytest.raises(ValueError):
+    gl.Dependency(formula)
+
+
 def test_generic_year_parsing(tmp_path):
   pipe = make_pipeline(tmp_path)
   raw = pd.DataFrame(dict(date=["1850-03-01", "2019-06-01T00:00:00", "held in 1999"],

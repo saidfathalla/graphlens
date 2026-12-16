@@ -84,6 +84,9 @@
     "ratio_scale": "auto",
     "y_out_of_range_set_missing": 2,
     "x2_gt_x1_set_missing": 1,
+    "dependency": "y = x2 / x1",
+    "x2_integer": true,
+    "ratio_count_mismatch": 0,
     "recovered": {
       "y_rescaled": 3,
       "y_recovered": 2,
@@ -233,10 +236,10 @@
   },
   "partial_input": false,
   "timings_s": {
-    "module2_bootstrap": 0.05,
-    "module1_ingest_and_sparql": 0.066,
-    "module1_normalization": 0.035,
-    "module3_analytics": 0.128,
-    "module4_rendering": 1.225
+    "module2_bootstrap": 0.063,
+    "module1_ingest_and_sparql": 0.072,
+    "module1_normalization": 0.039,
+    "module3_analytics": 1.636,
+    "module4_rendering": 1.582
   }
 }

@@ -52,6 +52,71 @@ log = logging.getLogger("graphlens")
 LAYOUTS = ["Line", "Bar", "Geomap", "Scatter", "Boxplot", "Violin", "Heatmap"]
 DEFAULT_YEAR_PATTERN = r"(?<!\d)(\d{4})(?!\d)"  # any 4-digit year; bound it with filters.year_min/max
 RATIO_SCALES = ("auto", "fraction", "percent", "unbounded")
+
+
+class Dependency:
+  """Functional dependency between the three quantitative roles, declared in the profile.
+
+  The profile states it as a formula over x1, x2 and y, for example
+      dependency: "y = x2 / x1"          (share of a total; the default)
+      dependency: "y = x1 - x2"          (difference, e.g. rejected = submitted - accepted)
+      dependency: "y = (x2 - x1) / x1"   (return, e.g. on a budget)
+  The formula is solved once for y and for x2, so that a missing value can be derived
+  from the other two. Only arithmetic, powers, log, exp and sqrt are accepted.
+  """
+  DEFAULT = "y = x2 / x1"
+  _ALLOWED = re.compile(r"^[\s0-9+\-*/().^=]*$")
+
+  def __init__(self, text=None):
+    import sympy as sp
+    self.text = str(text or self.DEFAULT).strip()
+    # only the three roles, numbers, arithmetic and a few functions may appear
+    body = re.sub(r"\b(x1|x2|y|log|exp|sqrt)\b", " ", self.text)
+    if self.text.count("=") != 1 or not self._ALLOWED.match(body):
+      raise ValueError(f"dependency must be one equation over x1, x2 and y using arithmetic, "
+                       f"log, exp or sqrt, e.g. 'y = x2 / x1'; got {self.text!r}")
+    x1, x2, y = sp.symbols("x1 x2 y", real=True)
+    names = {"x1": x1, "x2": x2, "y": y, "log": sp.log, "exp": sp.exp, "sqrt": sp.sqrt}
+    lhs, rhs = self.text.replace("^", "**").split("=")
+    try:
+      F = sp.sympify(lhs, locals=names) - sp.sympify(rhs, locals=names)
+    except (sp.SympifyError, TypeError, SyntaxError) as e:
+      raise ValueError(f"dependency {self.text!r} cannot be parsed: {e}") from None
+    if not {x1, x2, y} <= F.free_symbols:
+      raise ValueError(f"dependency {self.text!r} must relate all three roles x1, x2 and y")
+    sol = {}
+    for target, args in ((y, (x1, x2)), (x2, (x1, y))):
+      s = sp.solve(F, target)
+      if len(s) != 1:
+        raise ValueError(f"dependency {self.text!r} does not determine {target} uniquely "
+                         f"({len(s)} solutions); declare a formula with one solution")
+      sol[str(target)] = s[0]
+    self.expr_y, self.expr_x2 = sol["y"], sol["x2"]
+    self._fy = sp.lambdify((x1, x2), self.expr_y, "numpy")
+    self._fx2 = sp.lambdify((x1, y), self.expr_x2, "numpy")
+    self.is_share = sp.simplify(self.expr_y - x2 / x1) == 0
+
+  @staticmethod
+  def _eval(f, a, b):
+    with np.errstate(all="ignore"):
+      out = np.asarray(f(np.asarray(a, float), np.asarray(b, float)), dtype=float)
+    out = np.broadcast_to(out, np.shape(a)).astype(float)
+    out[~np.isfinite(out)] = np.nan
+    return out
+
+  def y_from(self, x1, x2):
+    return self._eval(self._fy, x1, x2)
+
+  def x2_from(self, x1, y):
+    return self._eval(self._fx2, x1, y)
+
+  def x2_interval(self, x1, y, half):
+    """Values of x2 compatible with y published to within +-half."""
+    a, b = self.x2_from(x1, y - half), self.x2_from(x1, y + half)
+    return np.fmin(a, b), np.fmax(a, b)
+
+  def __str__(self):
+    return self.text
 GEO_SHAPES_DEFAULT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "data", "world_countries.geojson"
 )
@@ -755,8 +820,16 @@ class GraphLensAgnosticPipeline:
     self.k_time, self.k_ent = pick("temporal_indicators", "t"), pick(
         "entity_identifiers", "e"
     )
+    # The dependency between x1, x2 and y is domain knowledge declared in the profile, as a
+    # formula (default: y = x2 / x1). A mapping may also say whether x2 is a whole count.
+    dep = prof.get("dependency")
+    dep_cfg = dep if isinstance(dep, dict) else {"formula": dep}
+    self.dep = Dependency(dep_cfg.get("formula"))
+    self.x2_integer = dep_cfg.get("x2_integer")      # None: share -> True, else inferred
     nrm = prof.get("normalization", {})
-    scale = str(nrm.get("ratio_scale", "auto")).lower()
+    # a share of a total may be published as a fraction or a percentage; other derived
+    # values are taken as they are unless the profile says otherwise
+    scale = str(nrm.get("ratio_scale", "auto" if self.dep.is_share else "unbounded")).lower()
     if scale not in RATIO_SCALES:
       raise ValueError(f"normalization.ratio_scale must be one of {RATIO_SCALES}, got {scale!r}")
     self.norm = dict(
@@ -876,6 +949,7 @@ class GraphLensAgnosticPipeline:
     scale = self.norm["ratio_scale"]
     rep["ratio_scale"] = scale
     if y in df.columns:
+      df[y] = df[y].astype(float)   # whole percents ('25') load as integers
       if scale in ("auto", "percent"):
         m = df[y] > 1.0 if scale == "auto" else df[y].notna()
         df.loc[m, y] = df.loc[m, y] / 100.0
@@ -886,25 +960,58 @@ class GraphLensAgnosticPipeline:
         bad = (df[y] < 0) | (df[y] > 1)
         rep["y_out_of_range_set_missing"] = int(bad.sum())
         df.loc[bad, y] = np.nan
-    if have and scale != "unbounded":  # x2 <= x1 only holds for part/whole ratios
-      m = df[x2].notna() & df[x1].notna() & (df[x2] > df[x1])
-      rep["x2_gt_x1_set_missing"] = int(m.sum())
-      df.loc[m, x2] = np.nan
-      df.loc[m, "inconsistent"] = True
-      m = df[y].isna() & (df[x1] > 0) & df[x2].notna()
-      df.loc[m, y] = df.loc[m, x2] / df.loc[m, x1]
-      df.loc[m, "y_recovered"] = True
-      m = df[x2].isna() & df[y].notna() & (df[x1] > 0)
-      # A ratio published with d decimals stands for every value within half a unit of its
-      # last digit. The count is recovered only when exactly one integer lies in that
-      # interval; otherwise several counts are compatible and the count stays unknown.
+    if have:
+      dep = self.dep
+      # x2 <= x1 holds only for a share of a total published on a bounded scale
+      part_whole = dep.is_share and scale != "unbounded"
+      if part_whole:
+        m = df[x2].notna() & df[x1].notna() & (df[x2] > df[x1])
+        rep["x2_gt_x1_set_missing"] = int(m.sum())
+        df.loc[m, x2] = np.nan
+        df.loc[m, "inconsistent"] = True
+      integer = self.x2_integer
+      if integer is None:     # counts for a share; otherwise whole numbers if all observed are
+        obs = df[x2].dropna()
+        integer = True if dep.is_share else bool(
+            len(obs) and np.allclose(obs, np.round(obs), rtol=0, atol=1e-9))
+      rep["dependency"], rep["x2_integer"] = str(dep), bool(integer)
+      # A value of y published with d decimals stands for every value within half a unit of
+      # its last digit, and hence for an interval of values of x2.
       dec = (y_dec if y_dec is not None else pd.Series(np.nan, index=df.index)).fillna(15)
       half = 0.5 * np.power(10.0, -dec.astype(float))
       eps = 1e-9
-      lo = np.maximum(np.ceil((df[y] - half) * df[x1] - eps), 0)
-      hi = np.minimum(np.floor((df[y] + half) * df[x1] + eps), df[x1])
-      unique = m & (hi == lo)
-      df.loc[unique, x2] = lo[unique]
+      ok1 = (df[x1] > 0) if dep.is_share else df[x1].notna()
+      lo_v, hi_v = dep.x2_interval(df[x1], df[y], half)
+      if integer:
+        lo_c, hi_c = np.ceil(lo_v - eps), np.floor(hi_v + eps)
+      else:
+        tol = 1e-9 * np.fmax(np.abs(hi_v), 1.0)
+        lo_c, hi_c = lo_v - tol, hi_v + tol
+      lo_c, hi_c = pd.Series(lo_c, index=df.index), pd.Series(hi_c, index=df.index)
+      # Values stated together must agree: an observed x2 outside the interval implied by
+      # the observed y is marked inconsistent. Both values are kept, since the data do not
+      # say which of them is wrong.
+      both = df[x2].notna() & df[y].notna() & ok1
+      clash = both & ((df[x2] < lo_c) | (df[x2] > hi_c))
+      rep["ratio_count_mismatch"] = int(clash.sum())
+      df.loc[clash, "inconsistent"] = True
+      yv = pd.Series(dep.y_from(df[x1], df[x2]), index=df.index)
+      m = df[y].isna() & ok1 & df[x2].notna() & yv.notna()
+      df.loc[m, y] = yv[m]
+      df.loc[m, "y_recovered"] = True
+      m = df[x2].isna() & df[y].notna() & ok1
+      if integer:
+        # x2 is recovered only when exactly one whole number lies in the interval implied
+        # by y; otherwise several values are compatible and x2 stays unknown.
+        lo, hi = lo_c, hi_c
+        if part_whole:
+          lo, hi = np.maximum(lo, 0), np.minimum(hi, df[x1])
+        unique = m & (hi == lo)
+        df.loc[unique, x2] = lo[unique]
+      else:
+        val = pd.Series(dep.x2_from(df[x1], df[y]), index=df.index)
+        unique = m & val.notna()
+        df.loc[unique, x2] = val[unique]
       df.loc[unique, "x2_recovered"] = True
       df.loc[m & ~unique, "x2_ambiguous"] = True
     rep["recovered"] = {

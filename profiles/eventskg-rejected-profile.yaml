@@ -1,0 +1,66 @@
+# Variant of eventskg-profile.yaml with a different dependency (rejected papers)
+target_class: "https://w3id.org/seo#AcademicEvent"
+
+labels:
+  volume: "Submitted Papers"
+  success: "Accepted Papers"
+  rate: "Rejected Papers"
+  category: "Academic Field"
+  location: "Host Country"
+  entity_identifier: "Event Acronym"
+  entity_group: "Conference Series"
+
+# The dependency between the three quantitative roles, declared as a formula
+dependency: "y = x1 - x2"
+
+attributes:
+  independent_metrics:
+    - identifier: "submitted"
+      sparql_var: "submitted"
+    - identifier: "accepted"
+      sparql_var: "accepted"
+
+  derived_ratios:
+    - identifier: "rejected"
+      sparql_var: "rejected"
+
+  nominal_categories:
+    - identifier: "field"
+      sparql_var: "field"
+    - identifier: "country"
+      sparql_var: "country"
+      semantic_type: "geo"
+
+  temporal_indicators:
+    - identifier: "date"
+      sparql_var: ["date", "year"]
+
+  entity_identifiers:
+    - identifier: "acronym"
+      sparql_var: "acronym"
+    - identifier: "event_uri"
+      sparql_var: "event"
+
+cluster_bands:
+  - "Few Rejections"
+  - "Moderate Rejections"
+  - "Many Rejections"
+
+clustering:
+  log_volume: true
+  k_min: 2
+  k_max: 6
+  stability_runs: 50
+
+filters:
+  year_min: 2000
+  year_max: 2026
+
+analysis:
+  corr_method: "spearman"
+
+value_aliases:
+  country:
+    UK: "United Kingdom"
+    USA: "United States"
+    US: "United States"

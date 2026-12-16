@@ -10,7 +10,7 @@ GraphLens is a knowledge-based framework that analyzes heterogeneous data in RDF
 
 | Module | What it does |
 |---|---|
-| **1. Ingestion & normalization** | Parses a local or remote RDF file with `rdflib` or queries a SPARQL endpoint, maps variables to roles via the profile, strips namespaces, parses years, and recovers missing values from the declared dependency *ratio = success / volume* (open-world assumption: only values that are algebraically implied are filled). Every dropped row is logged with its reason, and a per-attribute Shannon-entropy profile flags near-constant, identifier-like and sparse predicates. |
+| **1. Ingestion & normalization** | Parses a local or remote RDF file with `rdflib` or queries a SPARQL endpoint, maps variables to roles via the profile, strips namespaces, parses years, and recovers missing values from the dependency declared in the profile, by default *y = x2 / x1* (open-world assumption: only values that are algebraically implied are filled; values stated together are checked against each other). Every dropped row is logged with its reason, and a per-attribute Shannon-entropy profile flags near-constant, identifier-like and sparse predicates. |
 | **2. Layout classification** | An entropy-criterion decision tree over column-name tokens and domain-neutral *shape descriptors* (temporal, geographic, bounded, skewed, cardinality, …) selects one of seven layouts per view: Line, Bar, Geomap, Scatter, Boxplot, Violin, Heatmap. It is trained on 566 labeled examples from six domains and validated with leave-one-domain-out cross-validation. The fitted tree is exported as a human-readable IF-THEN rule base. |
 | **3. Analytics** | K-means on (log-)volume and ratio with K swept over {2,…,6} and selected by silhouette, reported with Davies-Bouldin, WCSS and bootstrap ARI stability. OLS trend models with HAC (Newey-West) standard errors, log-linear growth rates and Durbin-Watson diagnostics, globally and per cluster. |
 | **4. Rendering & reporting** | Renders each view with its routed layout (300 dpi PNG; Geomap is a choropleth world map), and writes a JSON run report, a routing report with classifier confidence and low-confidence flags, and all intermediate tables. |
@@ -121,7 +121,7 @@ attributes:
   independent_metrics:          # first = volume (x1), second = success count (x2)
     - {identifier: submitted, sparql_var: submittedPapers}
     - {identifier: accepted,  sparql_var: acceptedPapers}
-  derived_ratios:               # y = x2 / x1
+  derived_ratios:               # y, related to x1 and x2 by the dependency below
     - {identifier: acceptanceRate, sparql_var: acceptanceRate}
   nominal_categories:
     - {identifier: field,   sparql_var: field}
@@ -131,6 +131,19 @@ attributes:
   entity_identifiers:
     - {identifier: acronym, sparql_var: acronym}
 ```
+
+### Declaring the dependency
+
+The relation between the three quantitative roles is domain knowledge too, so it is declared in the profile rather than written into the code:
+
+```yaml
+dependency: "y = x2 / x1"          # default: share of a total (acceptance, recovery, medal rate)
+# dependency: "y = x1 - x2"        # difference, e.g. rejected = submitted - accepted
+# dependency: "y = (x2 - x1) / x1" # return, e.g. on a budget
+# dependency: {formula: "y = x1 - x2", x2_integer: true}   # say explicitly that x2 is a count
+```
+
+The formula may use `x1`, `x2`, `y`, numbers, `+ - * / ^`, parentheses, `log`, `exp` and `sqrt`. It is solved symbolically (with SymPy) for `y` and `x2` when the profile is loaded; a formula that does not determine them uniquely is refused. A missing `y` is derived from `x1` and `x2`, and a missing `x2` from `x1` and `y`. When `x2` is a count (inferred when all its observed values are whole numbers), it is recovered only if exactly one whole number is compatible with `y` at the precision with which `y` is published; otherwise it stays unknown and is marked as ambiguous. Rows in which all three values are stated but disagree with the formula are marked inconsistent. `queries/eventskg-rejected.rq` with `profiles/eventskg-rejected-profile.yaml`, and `queries/dbpedia-return.rq` with `profiles/dbpedia-return-profile.yaml`, show the difference and the return.
 
 Optional sections (defaults shown):
 
@@ -145,7 +158,8 @@ analysis:      {corr_method: spearman, geomap: map, geo_shapes: data/world_count
 labels:        {time: Year, count: Instance count, band: Cluster band}   # plus volume, success, rate, …
 value_aliases: {country: {USA: United States}}
 normalization:
-  ratio_scale: auto        # auto (values > 1 are percentages) | fraction | percent | unbounded
+  ratio_scale: auto        # auto (values > 1 are percentages) | fraction | percent | unbounded;
+                           # default unbounded when the dependency is not a share of a total
   year_pattern: '(?<!\d)(\d{4})(?!\d)'
   time_fallback: [date, year]
   entity_fallback: [label, name, title, acronym]
