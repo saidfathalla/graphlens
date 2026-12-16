@@ -33,7 +33,7 @@ The run uses seed 42. Only `features_matrix.csv` and `run_report.json` from the 
 - P02: rate 75 is interpreted as a percentage, so 75/100 = 0.75.
 - P03: missing rate is recovered as 99/110 = 0.9.
 - P04: missing completed count is recovered as round(80*0.625) = 50.
-- P05: completed count 120 exceeds enrolled count 100 and is flagged inconsistent. Given rate 0.8, completed count is reconstructed as round(100*0.8) = 80; the inconsistency flag remains for audit.
+- P05: completed count 120 exceeds enrolled count 100 and is flagged inconsistent. The rate 0.8 is published with one decimal, so every count from 75 to 85 is compatible with it; the count is therefore not recovered and is marked ambiguous (unresolved). The inconsistency flag remains for audit.
 - P06: rate 150 is rescaled to 1.5 and then rejected as outside [0,1]. Completed count is also missing, so neither value can be recovered.
 - P07: rate -0.2 is rejected as outside [0,1]. Because completed and enrolled counts are available, the rate is recovered as 50/100 = 0.5.
 - P08: rate is missing and enrolled count is zero. A rate cannot be derived by division by zero; the rate remains unresolved.

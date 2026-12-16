@@ -5,6 +5,7 @@ and longitudinal analytics for RDF/SPARQL result sets.
 """
 
 import argparse
+from decimal import Decimal, InvalidOperation
 from contextlib import contextmanager
 import json
 import logging
@@ -259,7 +260,7 @@ class SparqlEndpoint:
 
   def __init__(self, url, page_size=5000, max_rows=None, timeout=120, retries=4,
                stable_order=False, count_check=True, min_page_size=250, backoff=2.0,
-               partitions=16,
+               partitions=16, allow_partial_result=False,
                user_agent="GraphLens/2.0 (https://github.com/saidfathalla/graphlens)"):
     if page_size < 1:
       raise ValueError("page_size must be >= 1")
@@ -272,6 +273,8 @@ class SparqlEndpoint:
     if partitions not in (1, 16, 256):
       raise ValueError("partitions must be 1, 16 or 256")
     self.partitions = partitions
+    # an incomplete result stops the analysis unless the caller explicitly accepts it
+    self.allow_partial_result = bool(allow_partial_result)
     self.headers = {"Accept": "application/sparql-results+json", "User-Agent": user_agent}
     self.stats = dict(endpoint=url, pages=0, requests=0, rows=0, paged=True,
                       stable_order=stable_order, expected_rows=None, complete=None,
@@ -400,6 +403,12 @@ class SparqlEndpoint:
       log.warning("INCOMPLETE RESULT overall: %d of %d%s rows (%.0f%%).", len(df),
                   expected, "+" if self.stats["expected_is_lower_bound"] else "",
                   100 * len(df) / max(expected, 1))
+    if complete is False and not self.allow_partial_result:
+      got = f"{len(df):,} rows" + (f" of {expected:,}" if expected is not None else "")
+      raise IncompleteResultError(
+          f"The endpoint returned an incomplete result ({got}); the analysis was stopped. "
+          "Retry later, use a smaller --page-size or more --partitions, or pass "
+          "--allow-partial to analyse the partial rows with every output marked as partial.")
     return df
 
   def _select_one(self, query):
@@ -619,6 +628,10 @@ class View:
 BAND_COLORS = ["#4C72B0", "#DD8452", "#55A868", "#C44E52", "#8172B3", "#937860"]
 
 
+class IncompleteResultError(RuntimeError):
+  """The endpoint returned fewer rows than it reported, and partial results were not allowed."""
+
+
 class GraphLensAgnosticPipeline:
 
   def __init__(
@@ -633,6 +646,7 @@ class GraphLensAgnosticPipeline:
     os.makedirs(output_dir, exist_ok=True)
     self.seed = seed
     self.timings, self.report = {}, {}
+    self.partial_input = False   # set when an endpoint result is accepted although incomplete
     self._load_profile(profile_path_or_url)
     if stability_runs is not None:  # CLI --stability-runs overrides profile
       self.cl["stability_runs"] = int(stability_runs)
@@ -784,6 +798,19 @@ class GraphLensAgnosticPipeline:
         columns={k: v for k, v in self.var_map.items() if k in raw.columns}
     ).copy()
 
+    def _decimals(v):
+      """Number of decimal places with which a value was published ('0.1760' -> 4)."""
+      if pd.isna(v):
+        return np.nan
+      t = str(v).strip()
+      try:
+        d = -Decimal(t).normalize().as_tuple().exponent if "e" in t.lower() else (
+            len(t.split(".", 1)[1]) if "." in t else 0)
+      except (InvalidOperation, ValueError):
+        return np.nan
+      return max(int(d), 0)
+
+    y_dec = df[self.k_rate].map(_decimals) if self.k_rate in df.columns else None
     for c in dict.fromkeys([self.k_vol, self.k_suc, self.k_rate] + self.numeric_ids):
       if c in df.columns:
         df[c] = pd.to_numeric(df[c], errors="coerce")
@@ -844,7 +871,7 @@ class GraphLensAgnosticPipeline:
 
     x1, x2, y = self.k_vol, self.k_suc, self.k_rate
     have = x1 in df.columns and x2 in df.columns and y in df.columns
-    for f in ("y_rescaled", "y_recovered", "x2_recovered", "inconsistent"):
+    for f in ("y_rescaled", "y_recovered", "x2_recovered", "x2_ambiguous", "inconsistent"):
       df[f] = False
     scale = self.norm["ratio_scale"]
     rep["ratio_scale"] = scale
@@ -853,6 +880,8 @@ class GraphLensAgnosticPipeline:
         m = df[y] > 1.0 if scale == "auto" else df[y].notna()
         df.loc[m, y] = df.loc[m, y] / 100.0
         df.loc[m, "y_rescaled"] = True
+        if y_dec is not None:
+          y_dec = y_dec.where(~m, y_dec + 2)     # 25.5 (%) -> 0.255: two more decimals
       if scale != "unbounded":
         bad = (df[y] < 0) | (df[y] > 1)
         rep["y_out_of_range_set_missing"] = int(bad.sum())
@@ -866,14 +895,25 @@ class GraphLensAgnosticPipeline:
       df.loc[m, y] = df.loc[m, x2] / df.loc[m, x1]
       df.loc[m, "y_recovered"] = True
       m = df[x2].isna() & df[y].notna() & (df[x1] > 0)
-      df.loc[m, x2] = np.round(df.loc[m, x1] * df.loc[m, y])
-      df.loc[m, "x2_recovered"] = True
+      # A ratio published with d decimals stands for every value within half a unit of its
+      # last digit. The count is recovered only when exactly one integer lies in that
+      # interval; otherwise several counts are compatible and the count stays unknown.
+      dec = (y_dec if y_dec is not None else pd.Series(np.nan, index=df.index)).fillna(15)
+      half = 0.5 * np.power(10.0, -dec.astype(float))
+      eps = 1e-9
+      lo = np.maximum(np.ceil((df[y] - half) * df[x1] - eps), 0)
+      hi = np.minimum(np.floor((df[y] + half) * df[x1] + eps), df[x1])
+      unique = m & (hi == lo)
+      df.loc[unique, x2] = lo[unique]
+      df.loc[unique, "x2_recovered"] = True
+      df.loc[m & ~unique, "x2_ambiguous"] = True
     rep["recovered"] = {
         f: int(df[f].sum())
         for f in (
             "y_rescaled",
             "y_recovered",
             "x2_recovered",
+            "x2_ambiguous",
             "inconsistent",
         )
     }
@@ -1371,7 +1411,8 @@ class GraphLensAgnosticPipeline:
       if chosen:
         fig, ax = plt.subplots(figsize=(9, 5.5))
         self.renderers[chosen](v, ax)
-        ax.set_title(v.title, fontweight="bold", pad=12)
+        ax.set_title(v.title + (" [partial data]" if self.partial_input else ""),
+                     fontweight="bold", pad=12)
         fig.savefig(os.path.join(self.output_dir, v.fname))
         plt.close(fig)
     rep = pd.DataFrame(rows)
@@ -1723,6 +1764,8 @@ class GraphLensAgnosticPipeline:
       self.route_and_render(self.build_views(df, trend))
     self.report.setdefault("routing", {})["rule_base"] = self.layout.export_rules(
         os.path.join(self.output_dir, "layout_rules.txt"))
+    df["partial_input"] = self.partial_input
+    self.report["partial_input"] = self.partial_input
     df.to_csv(os.path.join(self.output_dir, "features_matrix.csv"), index=False)
     self.report["timings_s"] = {
         k: round(v, 3) for k, v in self.timings.items()
@@ -1747,6 +1790,10 @@ class GraphLensAgnosticPipeline:
         raw = client.select(query_str)
       self.report["ingest"] = dict(client.stats, seconds=round(time.perf_counter() - t0, 3))
       st = client.stats
+      if st.get("complete") is False:      # only reachable with allow_partial_result=True
+        self.partial_input = True
+        self.report["partial_input"] = True
+        log.warning("PARTIAL INPUT: every output of this run is marked as partial.")
       sliced = (f"{st['sample_partitions']} of {st['partitions']} slices, "
                 if st.get("sample_partitions") else
                 f"{st['partitions']} slices, " if st["partitions"] > 1 else "")
@@ -1825,6 +1872,9 @@ def main():
                   help="slices for queries marked '# GRAPHLENS-PARTITION ?var' (default 16)")
   ep.add_argument("--no-count-check", action="store_true",
                   help="skip the COUNT query that verifies the endpoint returned every row")
+  ep.add_argument("--allow-partial", action="store_true",
+                  help="analyse an incomplete endpoint result instead of stopping; every "
+                       "output (charts, feature matrix, report) is then marked as partial")
   a = ap.parse_args()
   logging.basicConfig(level=a.log_level, format="%(levelname)s %(message)s")
   try:
@@ -1844,7 +1894,7 @@ def main():
         q, rdf_url=a.url, rdf_file=a.file, endpoint=a.endpoint,
         **(dict(page_size=a.page_size, max_rows=a.max_rows, timeout=a.timeout,
                 stable_order=a.stable_order, count_check=not a.no_count_check,
-                partitions=a.partitions)
+                partitions=a.partitions, allow_partial_result=a.allow_partial)
            if a.endpoint else {}),
     )
   except Exception as e:

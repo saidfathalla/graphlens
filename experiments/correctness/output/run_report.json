@@ -14,9 +14,9 @@
       "attribute": "x2",
       "kind": "numeric",
       "n_distinct": 8,
-      "missing_rate": 0.083,
-      "entropy_bits": 2.482,
-      "entropy_norm": 0.96,
+      "missing_rate": 0.167,
+      "entropy_bits": 2.522,
+      "entropy_norm": 0.976,
       "flags": ""
     },
     {
@@ -87,12 +87,13 @@
     "recovered": {
       "y_rescaled": 3,
       "y_recovered": 2,
-      "x2_recovered": 2,
+      "x2_recovered": 1,
+      "x2_ambiguous": 1,
       "inconsistent": 1
     },
     "missing_after": {
       "x1": 0,
-      "x2": 1,
+      "x2": 2,
       "y": 2
     },
     "dropped_missing_year_or_volume": 0,
@@ -230,11 +231,12 @@
       "vocabulary": 147
     }
   },
+  "partial_input": false,
   "timings_s": {
-    "module2_bootstrap": 0.041,
-    "module1_ingest_and_sparql": 0.062,
-    "module1_normalization": 0.03,
-    "module3_analytics": 0.09,
-    "module4_rendering": 1.071
+    "module2_bootstrap": 0.05,
+    "module1_ingest_and_sparql": 0.066,
+    "module1_normalization": 0.035,
+    "module3_analytics": 0.128,
+    "module4_rendering": 1.225
   }
 }

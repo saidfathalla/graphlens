@@ -127,12 +127,40 @@ def test_pipeline_endpoint_equals_file(graph, tmp_path):
 def test_incomplete_paging_is_detected(graph):
   url, stop, _ = serve(graph, window_cap=60)      # endpoint silently stops after 60 rows
   try:
-    ep = gl.SparqlEndpoint(url, page_size=25)
+    ep = gl.SparqlEndpoint(url, page_size=25, allow_partial_result=True)
     df = ep.select(QUERY)
   finally:
     stop()
   assert len(df) == 60
   assert ep.stats["expected_rows"] == 137 and ep.stats["complete"] is False
+
+
+def test_incomplete_result_stops_the_analysis_by_default(graph, tmp_path):
+  url, stop, _ = serve(graph, window_cap=60)
+  profile = tmp_path / "p.yaml"
+  profile.write_text(PROFILE + "clustering: {stability_runs: 2}\n")
+  try:
+    p = gl.GraphLensAgnosticPipeline(str(profile), None, str(tmp_path / "out"), seed=3)
+    with pytest.raises(gl.IncompleteResultError):
+      p.execute_pipeline(QUERY, endpoint=url, page_size=25)
+  finally:
+    stop()
+  assert not os.path.exists(tmp_path / "out" / "features_matrix.csv")
+
+
+def test_partial_result_marks_every_output(graph, tmp_path):
+  url, stop, _ = serve(graph, window_cap=60)
+  profile = tmp_path / "p.yaml"
+  profile.write_text(PROFILE + "clustering: {stability_runs: 2}\n")
+  try:
+    p = gl.GraphLensAgnosticPipeline(str(profile), None, str(tmp_path / "out"), seed=3)
+    out = p.execute_pipeline(QUERY, endpoint=url, page_size=25, allow_partial_result=True)
+  finally:
+    stop()
+  assert p.partial_input and p.report["partial_input"]
+  assert out["partial_input"].all()
+  fm = pd.read_csv(tmp_path / "out" / "features_matrix.csv")
+  assert fm["partial_input"].all()
 
 
 def test_partial_empty_page_is_retried_not_taken_as_end(graph):

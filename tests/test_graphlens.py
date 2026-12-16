@@ -63,11 +63,30 @@ def test_shannon_entropy_uniform_and_constant():
 # ------------------------------------------------------------------ normalisation
 def test_recovers_ratio_and_count(tmp_path):
   pipe = make_pipeline(tmp_path)
-  raw = pd.DataFrame(dict(date=["2010-01-01", "2011-01-01"], submitted=[200, 400],
+  raw = pd.DataFrame(dict(date=["2010-01-01", "2011-01-01"], submitted=[200, 40],
                           accepted=[50, None], rate=[None, 0.25]))
   out = pipe.normalize(raw)
   assert out.loc[0, "rate"] == pytest.approx(0.25) and out.loc[0, "y_recovered"]
-  assert out.loc[1, "accepted"] == 100 and out.loc[1, "x2_recovered"]
+  assert out.loc[1, "accepted"] == 10 and out.loc[1, "x2_recovered"]
+
+
+@pytest.mark.parametrize("submitted, rate, expected", [
+    ("83", "0.3494", 29),          # PODS 2018: only 29 is compatible with 0.3494
+    ("15000", "0.1823", None),     # AAAI 2025: 2734 and 2735 both round to 0.1823
+    ("400", "0.25", None),         # 98..102 all round to 0.25 at two decimals
+    ("400", "0.2500", 100),        # four decimals: only 100 is compatible
+    ("224", "0.1562", 35),         # 35/224 = 0.15625, published rounded down
+])
+def test_count_recovered_only_when_unique(tmp_path, submitted, rate, expected):
+  pipe = make_pipeline(tmp_path)
+  out = pipe.normalize(pd.DataFrame(dict(date=["2018"], submitted=[submitted],
+                                         accepted=[None], rate=[rate])))
+  if expected is None:
+    assert np.isnan(out.loc[0, "accepted"]) and out.loc[0, "x2_ambiguous"]
+    assert not out.loc[0, "x2_recovered"]
+  else:
+    assert out.loc[0, "accepted"] == expected and out.loc[0, "x2_recovered"]
+    assert not out.loc[0, "x2_ambiguous"]
 
 
 def test_inconsistent_count_is_flagged(tmp_path):
