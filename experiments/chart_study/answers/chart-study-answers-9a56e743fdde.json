@@ -1,0 +1,74 @@
+{
+ "study": "graphlens-chart-choice",
+ "version": 2,
+ "rater_id": "9a56e743fdde",
+ "finished_at": "2026-12-16T19:55:51.333Z",
+ "background": {
+  "role": "Data analyst or data scientist in industry",
+  "experience": "6 to 10"
+ },
+ "task_order": [
+  "E1",
+  "E3",
+  "E7",
+  "D1",
+  "D5",
+  "D7"
+ ],
+ "answers": [
+  {
+   "task": "E1",
+   "chart_A": "ca22566",
+   "chart_B": "ced74c4",
+   "rating_A": 5,
+   "rating_B": 1,
+   "preference": "A",
+   "comment": ""
+  },
+  {
+   "task": "E3",
+   "chart_A": "c8a56e4",
+   "chart_B": "c570841",
+   "rating_A": 5,
+   "rating_B": 1,
+   "preference": "A",
+   "comment": ""
+  },
+  {
+   "task": "E7",
+   "chart_A": "cf9057e",
+   "chart_B": "cf3586d",
+   "rating_A": 5,
+   "rating_B": 1,
+   "preference": "A",
+   "comment": ""
+  },
+  {
+   "task": "D1",
+   "chart_A": "c65f064",
+   "chart_B": "c6199a6",
+   "rating_A": 5,
+   "rating_B": 1,
+   "preference": "A",
+   "comment": ""
+  },
+  {
+   "task": "D5",
+   "chart_A": "c2655e8",
+   "chart_B": "c56dd4c",
+   "rating_A": 5,
+   "rating_B": 1,
+   "preference": "A",
+   "comment": ""
+  },
+  {
+   "task": "D7",
+   "chart_A": "c01ca8d",
+   "chart_B": "c7864c2",
+   "rating_A": 5,
+   "rating_B": 1,
+   "preference": "A",
+   "comment": ""
+  }
+ ]
+}

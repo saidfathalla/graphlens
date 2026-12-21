@@ -1,0 +1,17 @@
+id,dataset,question,construction,rows,tree,default,in_study
+E1,EVENTSKG,How do submission numbers differ between research fields?,"one row per edition: research field, submitted papers",1764,Violin,Bar,True
+E2,EVENTSKG,How has the typical acceptance rate changed over the years?,median acceptance rate per year,27,Line,Line,False
+E3,EVENTSKG,How are acceptance rates distributed in each decade?,"one row per edition: decade, acceptance rate",1764,Boxplot,Bar,True
+E4,EVENTSKG,Which host countries have the highest typical acceptance rate?,median acceptance rate per host country,59,Geomap,Geomap,False
+E5,EVENTSKG,How does the number of accepted papers relate to the number of submissions?,"one row per edition: submitted, accepted papers",1764,Scatter,Scatter,False
+E6,EVENTSKG,Which 15 series have held the most editions?,"number of editions per series, top 15",15,Bar,Bar,False
+E7,EVENTSKG,How do the acceptance rates of the 10 largest series compare?,"one row per edition of the 10 series with most editions: series, acceptance rate",270,Boxplot,Bar,True
+E8,EVENTSKG,How has the average number of submissions per edition developed in each research field?,"mean submissions per edition, per year and research field",216,Line,Line,False
+D1,DBpedia,How do production budgets differ between the 10 most frequent original languages?,"one row per film in the 10 most frequent languages: language, budget",1707,Violin,Bar,True
+D2,DBpedia,How has the typical production budget changed over the release years?,median budget per release year,76,Line,Line,False
+D3,DBpedia,Which production countries have the highest typical recovery rate?,median recovery rate per production country with at least 10 films,14,Geomap,Geomap,False
+D4,DBpedia,How does the recouped amount relate to the production budget?,"one row per film: budget, recouped budget",1855,Scatter,Scatter,False
+D5,DBpedia,How are recovery rates distributed in each decade?,"one row per film: decade, recovery rate",1855,Boxplot,Bar,True
+D6,DBpedia,Which 15 original languages have the highest typical budget?,"median budget per original language, top 15",15,Bar,Bar,False
+D7,DBpedia,How do recovery rates compare between the 10 most frequent production countries?,"one row per film from the 10 most frequent countries: country, recovery rate",1512,Boxplot,Bar,True
+D8,DBpedia,How has the share of films that recover their budget changed over the release years?,share of films with recovery rate of 100% per release year,76,Line,Line,False

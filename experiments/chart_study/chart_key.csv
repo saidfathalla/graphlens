@@ -1,0 +1,13 @@
+task,chart_code,method,chart_type
+E1,ca22566,tree,Violin
+E1,ced74c4,default,Bar (mean per category)
+E3,c8a56e4,tree,Boxplot
+E3,c570841,default,Bar (mean per category)
+E7,cf9057e,tree,Boxplot
+E7,cf3586d,default,Bar (mean per category)
+D1,c65f064,tree,Violin
+D1,c6199a6,default,Bar (mean per category)
+D5,c2655e8,tree,Boxplot
+D5,c56dd4c,default,Bar (mean per category)
+D7,c01ca8d,tree,Boxplot
+D7,c7864c2,default,Bar (mean per category)

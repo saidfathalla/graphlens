@@ -1,0 +1,74 @@
+{
+ "study": "graphlens-chart-choice",
+ "version": 2,
+ "rater_id": "47dc6c4fc97f",
+ "finished_at": "2026-12-19T22:15:21.293Z",
+ "background": {
+  "role": "Researcher or academic staff",
+  "experience": "2 to 5"
+ },
+ "task_order": [
+  "E1",
+  "E3",
+  "E7",
+  "D1",
+  "D5",
+  "D7"
+ ],
+ "answers": [
+  {
+   "task": "E1",
+   "chart_A": "ced74c4",
+   "chart_B": "ca22566",
+   "rating_A": 1,
+   "rating_B": 5,
+   "preference": "B",
+   "comment": ""
+  },
+  {
+   "task": "E3",
+   "chart_A": "c8a56e4",
+   "chart_B": "c570841",
+   "rating_A": 1,
+   "rating_B": 5,
+   "preference": "B",
+   "comment": ""
+  },
+  {
+   "task": "E7",
+   "chart_A": "cf9057e",
+   "chart_B": "cf3586d",
+   "rating_A": 4,
+   "rating_B": 2,
+   "preference": "A",
+   "comment": ""
+  },
+  {
+   "task": "D1",
+   "chart_A": "c65f064",
+   "chart_B": "c6199a6",
+   "rating_A": 4,
+   "rating_B": 2,
+   "preference": "A",
+   "comment": ""
+  },
+  {
+   "task": "D5",
+   "chart_A": "c56dd4c",
+   "chart_B": "c2655e8",
+   "rating_A": 2,
+   "rating_B": 4,
+   "preference": "B",
+   "comment": ""
+  },
+  {
+   "task": "D7",
+   "chart_A": "c7864c2",
+   "chart_B": "c01ca8d",
+   "rating_A": 5,
+   "rating_B": 2,
+   "preference": "A",
+   "comment": ""
+  }
+ ]
+}
